@@ -1,0 +1,401 @@
+// This is your Prisma schema file for ApexFlow 2.0 (MySQL)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================
+// AUTHENTICATION & USERS
+// =============================================
+
+model Profile {
+  id           String   @id @default(uuid())
+  name         String   @db.VarChar(255)
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  isCeo        Boolean  @default(false) @map("is_ceo")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  memberships     CompanyMembership[]
+  auditLogs       AuditLog[]
+  chatterMessages ChatterMessage[]
+  inboundOrders   InboundOrder[]
+  purchaseOrders  PurchaseOrder[]
+  grns            GRN[]
+  invoices        Invoice[]
+
+  @@map("profiles")
+}
+
+// =============================================
+// COMPANIES & ROLES
+// =============================================
+
+model Company {
+  id         String   @id @default(uuid())
+  name       String   @db.VarChar(255)
+  logoUrl    String?  @map("logo_url") @db.VarChar(500)
+  kraPin     String   @map("kra_pin") @db.VarChar(50)
+  phone      String   @db.VarChar(50)
+  email      String   @db.VarChar(255)
+  branchName String   @map("branch_name") @db.VarChar(255)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  memberships     CompanyMembership[]
+  rolePermissions RolePermission[]
+  clients         Client[]
+  suppliers       Supplier[]
+  priceItems      PriceItem[]
+  inboundOrders   InboundOrder[]
+  purchaseOrders  PurchaseOrder[]
+  grns            GRN[]
+  invoices        Invoice[]
+  stockLevels     StockLevel[]
+  auditLogs       AuditLog[]
+  chatterMessages ChatterMessage[]
+
+  @@map("companies")
+}
+
+enum Role {
+  CEO
+  ADMIN
+  WAREHOUSE_OPERATIVE
+}
+
+model CompanyMembership {
+  id        String   @id @default(uuid())
+  profileId String   @map("profile_id") @db.VarChar(36)
+  companyId String   @map("company_id") @db.VarChar(36)
+  role      Role     @default(ADMIN)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, companyId])
+  @@map("company_memberships")
+}
+
+model RolePermission {
+  id        String  @id @default(uuid())
+  companyId String  @map("company_id") @db.VarChar(36)
+  role      Role
+  module    String  @db.VarChar(100)
+  canView   Boolean @default(false) @map("can_view")
+  canEdit   Boolean @default(false) @map("can_edit")
+  canDelete Boolean @default(false) @map("can_delete")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, role, module])
+  @@map("role_permissions")
+}
+
+// =============================================
+// MASTER DATA
+// =============================================
+
+model Client {
+  id             String   @id @default(uuid())
+  companyId      String   @map("company_id") @db.VarChar(36)
+  name           String   @db.VarChar(255)
+  branch         String?  @db.VarChar(255)
+  kraPin         String?  @map("kra_pin") @db.VarChar(50)
+  phone          String?  @db.VarChar(50)
+  email          String?  @db.VarChar(255)
+  billingAddress String?  @map("billing_address") @db.Text
+  paymentTerms   String?  @map("payment_terms") @db.VarChar(100)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  inboundOrders InboundOrder[]
+  invoices      Invoice[]
+
+  @@map("clients")
+}
+
+model Supplier {
+  id            String   @id @default(uuid())
+  companyId     String   @map("company_id") @db.VarChar(36)
+  name          String   @db.VarChar(255)
+  contactPerson String?  @map("contact_person") @db.VarChar(255)
+  kraPin        String?  @map("kra_pin") @db.VarChar(50)
+  phone         String?  @db.VarChar(50)
+  email         String?  @db.VarChar(255)
+  address       String?  @db.Text
+  paymentTerms  String?  @map("payment_terms") @db.VarChar(100)
+  leadTimeDays  Int?     @map("lead_time_days")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+enum VatCategory {
+  VAT_16
+  VAT_0
+}
+
+model PriceItem {
+  id          String      @id @default(uuid())
+  companyId   String      @map("company_id") @db.VarChar(36)
+  itemName    String      @map("item_name") @db.VarChar(255)
+  uom         String      @db.VarChar(50)
+  unitPrice   Decimal     @map("unit_price") @db.Decimal(15, 2)
+  vatCategory VatCategory @map("vat_category")
+  currency    String      @default("KES") @db.VarChar(10)
+  isActive    Boolean     @default(true) @map("is_active")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  company      Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  orderLines   InboundOrderLine[]
+  invoiceLines InvoiceLine[]
+  stockLevel   StockLevel?
+
+  @@map("price_items")
+}
+
+// =============================================
+// INBOUND ORDERS (from Clients)
+// =============================================
+
+enum InboundOrderStatus {
+  RECEIVED
+  PROCESSING
+  FULFILLED
+}
+
+model InboundOrder {
+  id        String             @id @default(uuid())
+  companyId String             @map("company_id") @db.VarChar(36)
+  clientId  String             @map("client_id") @db.VarChar(36)
+  orderDate DateTime           @map("order_date")
+  status    InboundOrderStatus @default(RECEIVED)
+  notes     String?            @db.Text
+  createdBy String             @map("created_by") @db.VarChar(36)
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client         Client             @relation(fields: [clientId], references: [id])
+  createdByUser  Profile            @relation(fields: [createdBy], references: [id])
+  lines          InboundOrderLine[]
+  purchaseOrders PurchaseOrder[]
+
+  @@map("inbound_orders")
+}
+
+model InboundOrderLine {
+  id        String  @id @default(uuid())
+  orderId   String  @map("order_id") @db.VarChar(36)
+  itemId    String  @map("item_id") @db.VarChar(36)
+  quantity  Decimal @db.Decimal(15, 4)
+  uom       String  @db.VarChar(50)
+  unitPrice Decimal @map("unit_price") @db.Decimal(15, 2)
+
+  order InboundOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item  PriceItem    @relation(fields: [itemId], references: [id])
+
+  @@map("inbound_order_lines")
+}
+
+// =============================================
+// PURCHASE ORDERS (to Suppliers)
+// =============================================
+
+enum POStatus {
+  DRAFT
+  SENT
+  CONFIRMED
+  DELIVERED
+}
+
+model PurchaseOrder {
+  id                   String   @id @default(uuid())
+  companyId            String   @map("company_id") @db.VarChar(36)
+  supplierId           String   @map("supplier_id") @db.VarChar(36)
+  dateRequired         DateTime @map("date_required")
+  status               POStatus @default(DRAFT)
+  linkedInboundOrderId String?  @map("linked_inbound_order_id") @db.VarChar(36)
+  notes                String?  @db.Text
+  currency             String   @default("KES") @db.VarChar(10)
+  createdBy            String   @map("created_by") @db.VarChar(36)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  company            Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier           Supplier      @relation(fields: [supplierId], references: [id])
+  linkedInboundOrder InboundOrder? @relation(fields: [linkedInboundOrderId], references: [id])
+  createdByUser      Profile       @relation(fields: [createdBy], references: [id])
+  lines              POLine[]
+  grns               GRN[]
+
+  @@map("purchase_orders")
+}
+
+model POLine {
+  id        String  @id @default(uuid())
+  poId      String  @map("po_id") @db.VarChar(36)
+  itemName  String  @map("item_name") @db.VarChar(255)
+  quantity  Decimal @db.Decimal(15, 4)
+  uom       String  @db.VarChar(50)
+  unitPrice Decimal @map("unit_price") @db.Decimal(15, 2)
+
+  po PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+
+  @@map("po_lines")
+}
+
+// =============================================
+// GOODS RECEIVED NOTES
+// =============================================
+
+model GRN {
+  id           String   @id @default(uuid())
+  poId         String   @map("po_id") @db.VarChar(36)
+  companyId    String   @map("company_id") @db.VarChar(36)
+  dateReceived DateTime @map("date_received")
+  notes        String?  @db.Text
+  loggedBy     String   @map("logged_by") @db.VarChar(36)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  po           PurchaseOrder @relation(fields: [poId], references: [id])
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  loggedByUser Profile       @relation(fields: [loggedBy], references: [id])
+  lines        GRNLine[]
+
+  @@map("grns")
+}
+
+model GRNLine {
+  id               String  @id @default(uuid())
+  grnId            String  @map("grn_id") @db.VarChar(36)
+  itemId           String  @map("item_id") @db.VarChar(36)
+  quantityReceived Decimal @map("quantity_received") @db.Decimal(15, 4)
+
+  grn GRN @relation(fields: [grnId], references: [id], onDelete: Cascade)
+
+  @@map("grn_lines")
+}
+
+// =============================================
+// INVENTORY
+// =============================================
+
+model StockLevel {
+  id             String   @id @default(uuid())
+  companyId      String   @map("company_id") @db.VarChar(36)
+  itemId         String   @unique @map("item_id") @db.VarChar(36)
+  quantityOnHand Decimal  @default(0) @map("quantity_on_hand") @db.Decimal(15, 4)
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item    PriceItem @relation(fields: [itemId], references: [id])
+
+  @@unique([companyId, itemId])
+  @@map("stock_levels")
+}
+
+// =============================================
+// INVOICES
+// =============================================
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+}
+
+model Invoice {
+  id            String        @id @default(uuid())
+  companyId     String        @map("company_id") @db.VarChar(36)
+  clientId      String        @map("client_id") @db.VarChar(36)
+  invoiceNumber String        @map("invoice_number") @db.VarChar(50)
+  status        InvoiceStatus @default(DRAFT)
+  currency      String        @default("KES") @db.VarChar(10)
+  subtotal      Decimal       @db.Decimal(15, 2)
+  vatTotal      Decimal       @map("vat_total") @db.Decimal(15, 2)
+  grandTotal    Decimal       @map("grand_total") @db.Decimal(15, 2)
+  dueDate       DateTime?     @map("due_date")
+  notes         String?       @db.Text
+  pdfUrl        String?       @map("pdf_url") @db.VarChar(500)
+  createdBy     String        @map("created_by") @db.VarChar(36)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client        Client        @relation(fields: [clientId], references: [id])
+  createdByUser Profile       @relation(fields: [createdBy], references: [id])
+  lines         InvoiceLine[]
+
+  @@unique([companyId, invoiceNumber])
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id          String      @id @default(uuid())
+  invoiceId   String      @map("invoice_id") @db.VarChar(36)
+  itemId      String      @map("item_id") @db.VarChar(36)
+  description String?     @db.VarChar(500)
+  quantity    Decimal     @db.Decimal(15, 4)
+  unitPrice   Decimal     @map("unit_price") @db.Decimal(15, 2)
+  vatCategory VatCategory @map("vat_category")
+  lineTotal   Decimal     @map("line_total") @db.Decimal(15, 2)
+  vatAmount   Decimal     @map("vat_amount") @db.Decimal(15, 2)
+
+  invoice Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  item    PriceItem @relation(fields: [itemId], references: [id])
+
+  @@map("invoice_lines")
+}
+
+// =============================================
+// SYSTEM
+// =============================================
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  companyId  String?  @map("company_id") @db.VarChar(36)
+  profileId  String   @map("profile_id") @db.VarChar(36)
+  action     String   @db.VarChar(50)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String   @map("entity_id") @db.VarChar(36)
+  changes    Json?
+  ipAddress  String?  @map("ip_address") @db.VarChar(45)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  profile Profile  @relation(fields: [profileId], references: [id])
+
+  @@map("audit_logs")
+}
+
+model ChatterMessage {
+  id         String   @id @default(uuid())
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String   @map("entity_id") @db.VarChar(36)
+  companyId  String   @map("company_id") @db.VarChar(36)
+  profileId  String   @map("profile_id") @db.VarChar(36)
+  message    String   @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  profile Profile @relation(fields: [profileId], references: [id])
+
+  @@map("chatter_messages")
+}
